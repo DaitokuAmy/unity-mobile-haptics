@@ -10,7 +10,11 @@ namespace UnityMobileHaptics.Platforms {
         }
 
         /// <inheritdoc />
-        public void PlayPulse(float intensity, float durationSeconds, bool loop) {
+        public void PlayPulse(float intensity, float durationSeconds, float sharpness, bool loop) {
+        }
+
+        /// <inheritdoc />
+        public void PlayPattern(float[] timingsSeconds, float[] intensities, int repeatIndex) {
         }
 
         /// <inheritdoc />

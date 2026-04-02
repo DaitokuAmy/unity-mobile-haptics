@@ -14,7 +14,8 @@ namespace UnityMobileHaptics.Editor {
         private const float ButtonSpacing = 6f;
         private const float ButtonMinWidth = 72f;
         private const float ButtonMaxWidth = 96f;
-        private const float PulseSectionHeight = 182f;
+        private const float PulseSectionHeight = 208f;
+        private const float PatternSectionHeight = 114f;
 
         private GUIStyle _titleStyle;
         private GUIStyle _captionStyle;
@@ -22,6 +23,7 @@ namespace UnityMobileHaptics.Editor {
         private GUIStyle _buttonStyle;
         private float _pulseIntensity = 0.5f;
         private float _pulseDurationSeconds = 0.5f;
+        private float _pulseSharpness = 0.5f;
         private bool _pulseLoop;
 
         /// <summary>
@@ -154,7 +156,16 @@ namespace UnityMobileHaptics.Editor {
                 ("Warning", () => MobileHaptics.Play(HapticType.Warning)),
                 ("Error", () => MobileHaptics.Play(HapticType.Error))
             );
+            DrawActionSection(
+                "Impact",
+                "UI タップ向けの標準的な衝撃表現",
+                new Color(0.28f, 0.58f, 0.97f),
+                ("Light", () => MobileHaptics.Play(HapticType.ImpactLight)),
+                ("Medium", () => MobileHaptics.Play(HapticType.ImpactMedium)),
+                ("Heavy", () => MobileHaptics.Play(HapticType.ImpactHeavy))
+            );
             DrawPulseSection();
+            DrawPatternSection();
         }
 
         /// <summary>
@@ -203,7 +214,7 @@ namespace UnityMobileHaptics.Editor {
             EditorGUI.DrawRect(new Rect(rect.x, rect.y, 4f, rect.height), accentColor);
 
             GUI.Label(new Rect(rect.x + 12f, rect.y + 8f, rect.width - 24f, 18f), "Pulse", _titleStyle);
-            GUI.Label(new Rect(rect.x + 12f, rect.y + 24f, rect.width - 24f, 16f), "強度と時間を指定する可変制御振動", _captionStyle);
+            GUI.Label(new Rect(rect.x + 12f, rect.y + 24f, rect.width - 24f, 16f), "強度・時間・鋭さを指定する可変制御振動", _captionStyle);
 
             var contentRect = new Rect(rect.x + 12f, rect.y + 44f, rect.width - 24f, rect.height - 56f);
             DrawPulseFields(contentRect);
@@ -220,10 +231,13 @@ namespace UnityMobileHaptics.Editor {
             var durationLabelRect = new Rect(rect.x, rect.y + 42f, rect.width, 16f);
             var durationSliderRect = new Rect(rect.x, rect.y + 60f, rect.width - 72f, 16f);
             var durationValueRect = new Rect(rect.xMax - 64f, rect.y + 58f, 64f, 18f);
-            var loopRect = new Rect(rect.x, rect.y + 84f, 96f, 18f);
+            var sharpnessLabelRect = new Rect(rect.x, rect.y + 84f, rect.width, 16f);
+            var sharpnessSliderRect = new Rect(rect.x, rect.y + 102f, rect.width - 72f, 16f);
+            var sharpnessValueRect = new Rect(rect.xMax - 64f, rect.y + 100f, 64f, 18f);
+            var loopRect = new Rect(rect.x, rect.y + 126f, 96f, 18f);
             var buttonWidth = Mathf.Min(120f, (rect.width - ButtonSpacing) * 0.5f);
-            var playRect = new Rect(rect.x, rect.y + 106f, buttonWidth, ButtonHeight);
-            var stopRect = new Rect(rect.x + buttonWidth + ButtonSpacing, rect.y + 106f, buttonWidth, ButtonHeight);
+            var playRect = new Rect(rect.x, rect.y + 148f, buttonWidth, ButtonHeight);
+            var stopRect = new Rect(rect.x + buttonWidth + ButtonSpacing, rect.y + 148f, buttonWidth, ButtonHeight);
 
             GUI.Label(intensityLabelRect, "Intensity", _captionStyle);
             _pulseIntensity = EditorGUI.Slider(intensitySliderRect, GUIContent.none, _pulseIntensity, 0f, 1f);
@@ -233,14 +247,60 @@ namespace UnityMobileHaptics.Editor {
             _pulseDurationSeconds = EditorGUI.Slider(durationSliderRect, GUIContent.none, _pulseDurationSeconds, 0.01f, 10f);
             GUI.Label(durationValueRect, $"{_pulseDurationSeconds:0.00}s", _captionStyle);
 
+            GUI.Label(sharpnessLabelRect, "Sharpness", _captionStyle);
+            _pulseSharpness = EditorGUI.Slider(sharpnessSliderRect, GUIContent.none, _pulseSharpness, 0f, 1f);
+            GUI.Label(sharpnessValueRect, $"{_pulseSharpness:0.00}", _captionStyle);
+
             _pulseLoop = EditorGUI.ToggleLeft(loopRect, "Loop", _pulseLoop);
 
             if (GUI.Button(playRect, "Play", _buttonStyle)) {
-                MobileHaptics.PlayPulse(_pulseIntensity, _pulseDurationSeconds, _pulseLoop);
+                MobileHaptics.PlayPulse(_pulseIntensity, _pulseDurationSeconds, _pulseSharpness, _pulseLoop);
             }
 
             if (GUI.Button(stopRect, "Stop", _buttonStyle)) {
                 MobileHaptics.Stop();
+            }
+        }
+
+        /// <summary>
+        /// Pattern のクイックテスト UI を描画する
+        /// </summary>
+        private void DrawPatternSection() {
+            var accentColor = new Color(0.45f, 0.88f, 0.88f);
+            var rect = GUILayoutUtility.GetRect(10f, PatternSectionHeight, GUILayout.ExpandWidth(true));
+
+            EditorGUI.DrawRect(rect, PanelColor);
+            EditorGUI.DrawRect(new Rect(rect.x, rect.y, 4f, rect.height), accentColor);
+
+            GUI.Label(new Rect(rect.x + 12f, rect.y + 8f, rect.width - 24f, 18f), "Pattern", _titleStyle);
+            GUI.Label(new Rect(rect.x + 12f, rect.y + 24f, rect.width - 24f, 16f), "複雑な波形パターンの再生とループ", _captionStyle);
+
+            var contentRect = new Rect(rect.x + 12f, rect.y + 46f, rect.width - 24f, rect.height - 58f);
+            var buttonWidth = Mathf.Min(110f, (contentRect.width - ButtonSpacing * 2f) / 3f);
+            var heartbeatRect = new Rect(contentRect.x, contentRect.y, buttonWidth, ButtonHeight);
+            var heartbeatLoopRect = new Rect(contentRect.x + buttonWidth + ButtonSpacing, contentRect.y, buttonWidth, ButtonHeight);
+            var morseRect = new Rect(contentRect.x + (buttonWidth + ButtonSpacing) * 2f, contentRect.y, buttonWidth, ButtonHeight);
+
+            if (GUI.Button(heartbeatRect, "Heartbeat", _buttonStyle)) {
+                MobileHaptics.PlayPattern(
+                    new[] { 0.08f, 0.12f, 0.1f, 0.44f },
+                    new[] { 1f, 0f, 0.72f, 0f }
+                );
+            }
+
+            if (GUI.Button(heartbeatLoopRect, "Heartbeat Loop", _buttonStyle)) {
+                MobileHaptics.PlayPattern(
+                    new[] { 0.08f, 0.12f, 0.1f, 0.44f },
+                    new[] { 1f, 0f, 0.72f, 0f },
+                    0
+                );
+            }
+
+            if (GUI.Button(morseRect, "Morse SOS", _buttonStyle)) {
+                MobileHaptics.PlayPattern(
+                    new[] { 0.1f, 0.08f, 0.1f, 0.08f, 0.1f, 0.18f, 0.3f, 0.08f, 0.3f, 0.08f, 0.3f, 0.18f, 0.1f, 0.08f, 0.1f, 0.08f, 0.1f },
+                    new[] { 0.75f, 0f, 0.75f, 0f, 0.75f, 0f, 1f, 0f, 1f, 0f, 1f, 0f, 0.75f, 0f, 0.75f, 0f, 0.75f }
+                );
             }
         }
 

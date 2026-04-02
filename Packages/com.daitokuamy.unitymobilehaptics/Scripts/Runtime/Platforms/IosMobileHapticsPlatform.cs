@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using UnityEngine;
 
 namespace UnityMobileHaptics.Platforms {
     /// <summary>
@@ -8,7 +9,7 @@ namespace UnityMobileHaptics.Platforms {
         public bool IsSupported {
             get {
 #if UNITY_IOS && !UNITY_EDITOR
-                return true;
+                return SystemInfo.supportsVibration;
 #else
                 return false;
 #endif
@@ -23,9 +24,16 @@ namespace UnityMobileHaptics.Platforms {
         }
 
         /// <inheritdoc />
-        public void PlayPulse(float intensity, float durationSeconds, bool loop) {
+        public void PlayPulse(float intensity, float durationSeconds, float sharpness, bool loop) {
 #if UNITY_IOS && !UNITY_EDITOR
-            UnityMobileHapticsPlayPulse(intensity, durationSeconds, loop);
+            UnityMobileHapticsPlayPulse(intensity, durationSeconds, sharpness, loop);
+#endif
+        }
+
+        /// <inheritdoc />
+        public void PlayPattern(float[] timingsSeconds, float[] intensities, int repeatIndex) {
+#if UNITY_IOS && !UNITY_EDITOR
+            UnityMobileHapticsPlayPattern(timingsSeconds, intensities, timingsSeconds.Length, repeatIndex);
 #endif
         }
 
@@ -49,9 +57,20 @@ namespace UnityMobileHaptics.Platforms {
         /// </summary>
         /// <param name="intensity">振動強度</param>
         /// <param name="durationSeconds">振動時間</param>
+        /// <param name="sharpness">振動の鋭さ</param>
         /// <param name="isLoop">継続再生する場合は true</param>
         [DllImport("__Internal")]
-        private static extern void UnityMobileHapticsPlayPulse(float intensity, float durationSeconds, bool isLoop);
+        private static extern void UnityMobileHapticsPlayPulse(float intensity, float durationSeconds, float sharpness, bool isLoop);
+
+        /// <summary>
+        /// iOS ネイティブブリッジ経由でパターン振動を再生
+        /// </summary>
+        /// <param name="timingsSeconds">各セグメントの継続時間</param>
+        /// <param name="intensities">各セグメントの強度</param>
+        /// <param name="length">配列長</param>
+        /// <param name="repeatIndex">ループ開始位置</param>
+        [DllImport("__Internal")]
+        private static extern void UnityMobileHapticsPlayPattern(float[] timingsSeconds, float[] intensities, int length, int repeatIndex);
 
         /// <summary>
         /// iOS ネイティブブリッジ経由で振動を停止

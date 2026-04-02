@@ -14,5 +14,14 @@ namespace UnityMobileHaptics {
 
         /// <summary>エラー通知向けの振動</summary>
         Error,
+
+        /// <summary>軽い衝撃表現の振動</summary>
+        ImpactLight,
+
+        /// <summary>標準的な衝撃表現の振動</summary>
+        ImpactMedium,
+
+        /// <summary>強い衝撃表現の振動</summary>
+        ImpactHeavy,
     }
 }

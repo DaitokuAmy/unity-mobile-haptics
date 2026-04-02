@@ -52,16 +52,40 @@ namespace UnityMobileHaptics {
         /// <param name="loop">停止されるまで繰り返す場合は true</param>
         /// <returns>停止用ハンドル</returns>
         public static HapticPlaybackHandle PlayPulse(float intensity, float durationSeconds, bool loop = false) {
+            return PlayPulse(intensity, durationSeconds, 0.5f, loop);
+        }
+
+        /// <summary>
+        /// 強度と時間と鋭さを指定する可変制御振動を再生
+        /// </summary>
+        /// <param name="intensity">振動強度</param>
+        /// <param name="durationSeconds">振動時間</param>
+        /// <param name="sharpness">振動の鋭さ</param>
+        /// <returns>停止用ハンドル</returns>
+        public static HapticPlaybackHandle PlayPulse(float intensity, float durationSeconds, float sharpness) {
+            return PlayPulse(intensity, durationSeconds, sharpness, false);
+        }
+
+        /// <summary>
+        /// 強度と時間と鋭さを指定する可変制御振動を再生
+        /// </summary>
+        /// <param name="intensity">振動強度</param>
+        /// <param name="durationSeconds">振動時間</param>
+        /// <param name="sharpness">振動の鋭さ</param>
+        /// <param name="loop">停止されるまで繰り返す場合は true</param>
+        /// <returns>停止用ハンドル</returns>
+        public static HapticPlaybackHandle PlayPulse(float intensity, float durationSeconds, float sharpness, bool loop = false) {
             if (!IsEnabled) {
                 return default;
             }
             
             var clampedIntensity = Mathf.Clamp01(intensity);
             var clampedDuration = Mathf.Max(0.01f, durationSeconds);
+            var clampedSharpness = Mathf.Clamp01(sharpness);
             var isSupported = Platform.IsSupported;
 
-            Platform.PlayPulse(clampedIntensity, clampedDuration, loop);
-            MobileHapticsEditorBridge.NotifyPulsePlayed(clampedIntensity, clampedDuration, loop, isSupported);
+            Platform.PlayPulse(clampedIntensity, clampedDuration, clampedSharpness, loop);
+            MobileHapticsEditorBridge.NotifyPulsePlayed(clampedIntensity, clampedDuration, clampedSharpness, loop, isSupported);
 
             if (!isSupported) {
                 ClearActivePlayback();
@@ -72,6 +96,46 @@ namespace UnityMobileHaptics {
             s_isActivePlaybackLoop = loop;
             s_activePlaybackEndTime = loop ? float.PositiveInfinity : Time.realtimeSinceStartup + clampedDuration;
             return new HapticPlaybackHandle(s_activePlaybackId);
+        }
+
+        /// <summary>
+        /// 時間と強度の配列による振動パターンを再生
+        /// </summary>
+        /// <param name="timingsSeconds">各セグメントの継続時間</param>
+        /// <param name="intensities">各セグメントの振動強度</param>
+        /// <param name="repeatIndex">ループ開始位置</param>
+        public static void PlayPattern(float[] timingsSeconds, float[] intensities, int repeatIndex = -1) {
+            if (!IsEnabled || timingsSeconds == null || intensities == null) {
+                return;
+            }
+
+            if (timingsSeconds.Length == 0 || timingsSeconds.Length != intensities.Length) {
+                return;
+            }
+
+            if (repeatIndex < -1 || repeatIndex >= timingsSeconds.Length) {
+                return;
+            }
+
+            var clampedTimings = new float[timingsSeconds.Length];
+            var clampedIntensities = new float[intensities.Length];
+            var hasPositiveDuration = false;
+
+            for (var i = 0; i < timingsSeconds.Length; i++) {
+                clampedTimings[i] = Mathf.Max(0f, timingsSeconds[i]);
+                clampedIntensities[i] = Mathf.Clamp01(intensities[i]);
+                hasPositiveDuration |= clampedTimings[i] > 0f;
+            }
+
+            if (!hasPositiveDuration) {
+                return;
+            }
+
+            var isSupported = Platform.IsSupported;
+
+            Platform.PlayPattern(clampedTimings, clampedIntensities, repeatIndex);
+            ClearActivePlayback();
+            MobileHapticsEditorBridge.NotifyPatternPlayed(clampedTimings, clampedIntensities, repeatIndex, isSupported);
         }
 
         /// <summary>

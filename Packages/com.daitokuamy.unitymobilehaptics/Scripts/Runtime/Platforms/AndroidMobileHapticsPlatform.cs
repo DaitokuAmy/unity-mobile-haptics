@@ -14,7 +14,7 @@ namespace UnityMobileHaptics.Platforms {
         public bool IsSupported {
             get {
 #if UNITY_ANDROID && !UNITY_EDITOR
-                return true;
+                return SystemInfo.supportsVibration;
 #else
                 return false;
 #endif
@@ -31,9 +31,18 @@ namespace UnityMobileHaptics.Platforms {
         }
 
         /// <inheritdoc />
-        public void PlayPulse(float intensity, float durationSeconds, bool loop) {
+        public void PlayPulse(float intensity, float durationSeconds, float sharpness, bool loop) {
 #if UNITY_ANDROID && !UNITY_EDITOR
-            if (TryInvokeBridge("playPulse", intensity, durationSeconds, loop)) {
+            if (TryInvokeBridge("playPulse", intensity, durationSeconds, sharpness, loop)) {
+                return;
+            }
+#endif
+        }
+
+        /// <inheritdoc />
+        public void PlayPattern(float[] timingsSeconds, float[] intensities, int repeatIndex) {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            if (TryInvokeBridge("playPattern", timingsSeconds, intensities, repeatIndex)) {
                 return;
             }
 #endif

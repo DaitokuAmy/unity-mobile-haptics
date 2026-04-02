@@ -18,6 +18,12 @@ namespace UnityMobileHaptics.Sample {
         [SerializeField]
         private Button _errorButton;
         [SerializeField]
+        private Button _impactLightButton;
+        [SerializeField]
+        private Button _impactMediumButton;
+        [SerializeField]
+        private Button _impactHeavyButton;
+        [SerializeField]
         private Slider _pulseIntensitySlider;
         [SerializeField]
         private TMP_Text _pulseIntensityValueText;
@@ -25,6 +31,10 @@ namespace UnityMobileHaptics.Sample {
         private Slider _pulseDurationSlider;
         [SerializeField]
         private TMP_Text _pulseDurationValueText;
+        [SerializeField]
+        private Slider _pulseSharpnessSlider;
+        [SerializeField]
+        private TMP_Text _pulseSharpnessValueText;
         [SerializeField]
         private Toggle _pulseLoopToggle;
         [SerializeField]
@@ -36,6 +46,8 @@ namespace UnityMobileHaptics.Sample {
         private float _defaultPulseIntensity = 0.5f;
         [SerializeField, Range(0.01f, 10.0f)]
         private float _defaultPulseDurationSeconds = 0.5f;
+        [SerializeField, Range(0.0f, 1.0f)]
+        private float _defaultPulseSharpness = 0.5f;
 
         /// <summary>
         /// 初期表示を更新
@@ -45,9 +57,12 @@ namespace UnityMobileHaptics.Sample {
             RegisterButtonEvents();
             RefreshPulseLabels();
             RefreshStatus("Ready");
-            
+
             _pulseIntensitySlider.value = _defaultPulseIntensity;
             _pulseDurationSlider.value = _defaultPulseDurationSeconds;
+            if (_pulseSharpnessSlider != null) {
+                _pulseSharpnessSlider.value = _defaultPulseSharpness;
+            }
         }
 
         private void RegisterButtonEvents() {
@@ -55,7 +70,10 @@ namespace UnityMobileHaptics.Sample {
             _successButton.onClick.AddListener(() => Play(HapticType.Success));
             _warningButton.onClick.AddListener(() => Play(HapticType.Warning));
             _errorButton.onClick.AddListener(() => Play(HapticType.Error));
-            _pulseButton.onClick.AddListener(() => PlayPulse(GetPulseIntensity(), GetPulseDurationSeconds(), _pulseLoopToggle.isOn));
+            _impactLightButton.onClick.AddListener(() => Play(HapticType.ImpactLight));
+            _impactMediumButton.onClick.AddListener(() => Play(HapticType.ImpactMedium));
+            _impactHeavyButton.onClick.AddListener(() => Play(HapticType.ImpactHeavy));
+            _pulseButton.onClick.AddListener(() => PlayPulse(GetPulseIntensity(), GetPulseDurationSeconds(), GetPulseSharpness(), _pulseLoopToggle.isOn));
             _stopButton.onClick.AddListener(Stop);
         }
 
@@ -64,6 +82,9 @@ namespace UnityMobileHaptics.Sample {
             _successButton.onClick.RemoveAllListeners();
             _warningButton.onClick.RemoveAllListeners();
             _errorButton.onClick.RemoveAllListeners();
+            _impactLightButton.onClick.RemoveAllListeners();
+            _impactMediumButton.onClick.RemoveAllListeners();
+            _impactHeavyButton.onClick.RemoveAllListeners();
             _pulseButton.onClick.RemoveAllListeners();
             _stopButton.onClick.RemoveAllListeners();
         }
@@ -74,6 +95,10 @@ namespace UnityMobileHaptics.Sample {
 
         private float GetPulseDurationSeconds() {
             return Mathf.Clamp(_pulseDurationSlider.value, 0.01f, 10.0f);
+        }
+
+        private float GetPulseSharpness() {
+            return _pulseSharpnessSlider != null ? Mathf.Clamp01(_pulseSharpnessSlider.value) : _defaultPulseSharpness;
         }
 
         /// <summary>
@@ -98,12 +123,13 @@ namespace UnityMobileHaptics.Sample {
         /// </summary>
         /// <param name="intensity">振動強度</param>
         /// <param name="durationSeconds">振動時間</param>
+        /// <param name="sharpness">振動の鋭さ</param>
         /// <param name="loop">ループ再生する場合は true</param>
-        private void PlayPulse(float intensity, float durationSeconds, bool loop) {
-            MobileHaptics.PlayPulse(intensity, durationSeconds, loop);
+        private void PlayPulse(float intensity, float durationSeconds, float sharpness, bool loop) {
+            MobileHaptics.PlayPulse(intensity, durationSeconds, sharpness, loop);
             RefreshStatus(loop
-                ? $"PlayPulse: {intensity:0.00}, {durationSeconds:0.00}s, Loop"
-                : $"PlayPulse: {intensity:0.00}, {durationSeconds:0.00}s");
+                ? $"PlayPulse: {intensity:0.00}, {durationSeconds:0.00}s, Sharpness {sharpness:0.00}, Loop"
+                : $"PlayPulse: {intensity:0.00}, {durationSeconds:0.00}s, Sharpness {sharpness:0.00}");
         }
 
         /// <summary>
@@ -125,6 +151,10 @@ namespace UnityMobileHaptics.Sample {
             if (_pulseDurationSlider != null) {
                 _pulseDurationSlider.onValueChanged.AddListener(OnSliderValueChanged);
             }
+
+            if (_pulseSharpnessSlider != null) {
+                _pulseSharpnessSlider.onValueChanged.AddListener(OnSliderValueChanged);
+            }
         }
 
         /// <summary>
@@ -138,6 +168,10 @@ namespace UnityMobileHaptics.Sample {
             if (_pulseDurationSlider != null) {
                 _pulseDurationSlider.onValueChanged.RemoveListener(OnSliderValueChanged);
             }
+
+            if (_pulseSharpnessSlider != null) {
+                _pulseSharpnessSlider.onValueChanged.RemoveListener(OnSliderValueChanged);
+            }
         }
 
         /// <summary>
@@ -150,6 +184,10 @@ namespace UnityMobileHaptics.Sample {
 
             if (_pulseDurationValueText != null) {
                 _pulseDurationValueText.text = $"{GetPulseDurationSeconds():0.00}s";
+            }
+
+            if (_pulseSharpnessValueText != null) {
+                _pulseSharpnessValueText.text = $"{GetPulseSharpness():0.00}";
             }
         }
 

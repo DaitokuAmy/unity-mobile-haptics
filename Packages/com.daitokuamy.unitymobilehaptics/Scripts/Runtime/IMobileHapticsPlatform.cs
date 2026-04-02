@@ -17,8 +17,17 @@ namespace UnityMobileHaptics {
         /// </summary>
         /// <param name="intensity">振動強度</param>
         /// <param name="durationSeconds">振動時間</param>
+        /// <param name="sharpness">振動の鋭さ</param>
         /// <param name="loop">停止されるまで繰り返す場合は true</param>
-        void PlayPulse(float intensity, float durationSeconds, bool loop);
+        void PlayPulse(float intensity, float durationSeconds, float sharpness, bool loop);
+
+        /// <summary>
+        /// 時間と強度の配列による振動パターンを再生
+        /// </summary>
+        /// <param name="timingsSeconds">各セグメントの継続時間</param>
+        /// <param name="intensities">各セグメントの振動強度</param>
+        /// <param name="repeatIndex">ループ開始位置</param>
+        void PlayPattern(float[] timingsSeconds, float[] intensities, int repeatIndex);
 
         /// <summary>
         /// 再生中の振動を停止

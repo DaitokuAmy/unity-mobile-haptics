@@ -22,17 +22,32 @@ namespace UnityMobileHaptics.Editor {
         /// <summary>最後の再生要求が可変制御振動の場合は true</summary>
         public bool IsPulsePlayback { get; private set; }
 
+        /// <summary>最後の再生要求がパターン振動の場合は true</summary>
+        public bool IsPatternPlayback { get; private set; }
+
         /// <summary>最後の可変制御振動の強度</summary>
         public float PulseIntensity { get; private set; }
 
         /// <summary>最後の可変制御振動の時間</summary>
         public float PulseDurationSeconds { get; private set; }
 
+        /// <summary>最後の可変制御振動の鋭さ</summary>
+        public float PulseSharpness { get; private set; }
+
+        /// <summary>最後のパターン振動の継続時間配列</summary>
+        public float[] PatternTimingsSeconds { get; private set; } = Array.Empty<float>();
+
+        /// <summary>最後のパターン振動の強度配列</summary>
+        public float[] PatternIntensities { get; private set; } = Array.Empty<float>();
+
+        /// <summary>最後のパターン振動のループ開始位置</summary>
+        public int PatternRepeatIndex { get; private set; } = -1;
+
         /// <summary>ループ再生の場合は true</summary>
         public bool IsLoopMode { get; private set; }
 
         /// <summary>表示用の最後の振動名</summary>
-        public string LastTypeText => !HasPlaybackRequest ? "None" : IsPulsePlayback ? "Pulse" : LastType.ToString();
+        public string LastTypeText => !HasPlaybackRequest ? "None" : IsPatternPlayback ? "Pattern" : IsPulsePlayback ? "Pulse" : LastType.ToString();
 
         /// <summary>表示用の再生モード文字列</summary>
         public string PlayModeText => !HasPlaybackRequest ? "None" : IsLoopMode ? "Loop" : "OneShot";
@@ -67,9 +82,14 @@ namespace UnityMobileHaptics.Editor {
             IsSupported = MobileHapticsEditorBridge.IsSupported;
             LastType = MobileHapticsEditorBridge.LastType;
             IsPulsePlayback = MobileHapticsEditorBridge.IsPulsePlayback;
+            IsPatternPlayback = MobileHapticsEditorBridge.IsPatternPlayback;
             IsLoopMode = MobileHapticsEditorBridge.IsLoopingPulse;
             PulseIntensity = MobileHapticsEditorBridge.PulseIntensity;
             PulseDurationSeconds = MobileHapticsEditorBridge.PulseDurationSeconds;
+            PulseSharpness = MobileHapticsEditorBridge.PulseSharpness;
+            PatternTimingsSeconds = (float[])MobileHapticsEditorBridge.PatternTimingsSeconds.Clone();
+            PatternIntensities = (float[])MobileHapticsEditorBridge.PatternIntensities.Clone();
+            PatternRepeatIndex = MobileHapticsEditorBridge.PatternRepeatIndex;
             LastUpdatedUtc = MobileHapticsEditorBridge.LastUpdatedUtcTicks > 0
                 ? new DateTime(MobileHapticsEditorBridge.LastUpdatedUtcTicks, DateTimeKind.Utc)
                 : DateTime.MinValue;
@@ -108,6 +128,11 @@ namespace UnityMobileHaptics.Editor {
                 return;
             }
 
+            if (IsPatternPlayback) {
+                UpdatePatternOneShot(elapsedSeconds);
+                return;
+            }
+
             var duration = Mathf.Max(ExpectedDurationSeconds, 0.01f);
             var progress = Mathf.Clamp01((float)(elapsedSeconds / duration));
             var pulse = GetOneShotEnvelope(progress);
@@ -128,8 +153,13 @@ namespace UnityMobileHaptics.Editor {
                 return;
             }
 
+            if (IsPatternPlayback) {
+                UpdatePatternLoop(elapsedSeconds);
+                return;
+            }
+
             var pulseDuration = Mathf.Max(ExpectedDurationSeconds, 0.05f);
-            var cycle = pulseDuration + 0.04f;
+            var cycle = pulseDuration;
             var phaseSeconds = (float)(elapsedSeconds % cycle);
             var activeSeconds = Mathf.Min(phaseSeconds, pulseDuration);
             var activeProgress = Mathf.Clamp01(activeSeconds / pulseDuration);
@@ -152,6 +182,10 @@ namespace UnityMobileHaptics.Editor {
         /// 見た目上の再生時間を返す
         /// </summary>
         private float GetExpectedDuration() {
+            if (IsPatternPlayback) {
+                return Mathf.Max(GetPatternDurationFromIndex(0), 0.01f);
+            }
+
             if (IsPulsePlayback) {
                 return Mathf.Max(PulseDurationSeconds, 0.01f);
             }
@@ -165,6 +199,12 @@ namespace UnityMobileHaptics.Editor {
                     return 0.26f;
                 case HapticType.Error:
                     return 0.28f;
+                case HapticType.ImpactLight:
+                    return 0.05f;
+                case HapticType.ImpactMedium:
+                    return 0.07f;
+                case HapticType.ImpactHeavy:
+                    return 0.09f;
                 default:
                     return 0.12f;
             }
@@ -178,6 +218,10 @@ namespace UnityMobileHaptics.Editor {
                 return Mathf.Clamp01(PulseIntensity);
             }
 
+            if (IsPatternPlayback) {
+                return 1f;
+            }
+
             switch (LastType) {
                 case HapticType.Selection:
                     return 0.3f;
@@ -187,6 +231,12 @@ namespace UnityMobileHaptics.Editor {
                     return 0.72f;
                 case HapticType.Error:
                     return 0.95f;
+                case HapticType.ImpactLight:
+                    return 0.38f;
+                case HapticType.ImpactMedium:
+                    return 0.68f;
+                case HapticType.ImpactHeavy:
+                    return 1f;
                 default:
                     return 0.5f;
             }
@@ -197,7 +247,8 @@ namespace UnityMobileHaptics.Editor {
         /// </summary>
         private float GetOneShotEnvelope(float progress) {
             if (IsPulsePlayback) {
-                return Mathf.Sin(progress * Mathf.PI);
+                var pulse = Mathf.Sin(progress * Mathf.PI);
+                return Mathf.Lerp(Mathf.Sqrt(Mathf.Clamp01(pulse)), Mathf.Clamp01(pulse), PulseSharpness);
             }
 
             switch (LastType) {
@@ -217,6 +268,12 @@ namespace UnityMobileHaptics.Editor {
                         (0.06f, 0.28f, 0.82f, 1.35f),
                         (0.48f, 0.74f, 1f, 1.4f)
                     );
+                case HapticType.ImpactLight:
+                    return EvaluateImpact(progress, 0.14f, 0.54f, 0.95f, 0.78f);
+                case HapticType.ImpactMedium:
+                    return EvaluateImpact(progress, 0.1f, 0.58f, 1f, 1.02f);
+                case HapticType.ImpactHeavy:
+                    return EvaluateImpact(progress, 0.06f, 0.62f, 1.08f, 1.28f);
                 default:
                     return Mathf.Sin(progress * Mathf.PI);
             }
@@ -256,6 +313,10 @@ namespace UnityMobileHaptics.Editor {
                 return new Color(0.92f, 0.36f, 0.78f);
             }
 
+            if (IsPatternPlayback) {
+                return new Color(0.45f, 0.88f, 0.88f);
+            }
+
             switch (LastType) {
                 case HapticType.Selection:
                     return new Color(0.37f, 0.73f, 0.96f);
@@ -265,9 +326,120 @@ namespace UnityMobileHaptics.Editor {
                     return new Color(0.98f, 0.73f, 0.28f);
                 case HapticType.Error:
                     return new Color(0.96f, 0.39f, 0.37f);
+                case HapticType.ImpactLight:
+                    return new Color(0.57f, 0.82f, 0.99f);
+                case HapticType.ImpactMedium:
+                    return new Color(0.38f, 0.67f, 0.97f);
+                case HapticType.ImpactHeavy:
+                    return new Color(0.21f, 0.52f, 0.94f);
                 default:
                     return new Color(0.7f, 0.78f, 0.88f);
             }
+        }
+
+        /// <summary>
+        /// Pattern OneShot の表示状態を更新する
+        /// </summary>
+        private void UpdatePatternOneShot(double elapsedSeconds) {
+            var duration = Mathf.Max(GetPatternDurationFromIndex(0), 0.01f);
+            var elapsed = Mathf.Max(0f, (float)elapsedSeconds);
+            var progress = Mathf.Clamp01(elapsed / duration);
+
+            IsActiveVisual = elapsed < duration;
+            VisualIntensity = IsActiveVisual ? EvaluatePatternAtTime(elapsed) : 0f;
+            Progress = progress;
+            RemainingSeconds = IsActiveVisual ? Mathf.Max(0f, duration - elapsed) : 0f;
+        }
+
+        /// <summary>
+        /// Pattern Loop の表示状態を更新する
+        /// </summary>
+        private void UpdatePatternLoop(double elapsedSeconds) {
+            var initialDuration = Mathf.Max(GetPatternDurationFromIndex(0), 0.01f);
+            var loopStartIndex = Mathf.Clamp(PatternRepeatIndex, 0, Math.Max(0, PatternTimingsSeconds.Length - 1));
+            var loopDuration = Mathf.Max(GetPatternDurationFromIndex(loopStartIndex), 0.01f);
+            var elapsed = Mathf.Max(0f, (float)elapsedSeconds);
+            float patternTime;
+
+            if (elapsed < initialDuration) {
+                patternTime = elapsed;
+                Progress = Mathf.Clamp01(elapsed / initialDuration);
+            }
+            else {
+                var repeatedElapsed = (elapsed - initialDuration) % loopDuration;
+                patternTime = GetPatternStartTime(loopStartIndex) + repeatedElapsed;
+                Progress = Mathf.Clamp01(repeatedElapsed / loopDuration);
+            }
+
+            IsActiveVisual = true;
+            VisualIntensity = EvaluatePatternAtTime(patternTime);
+            RemainingSeconds = 0f;
+        }
+
+        /// <summary>
+        /// 指定位置から末尾までのパターン時間を返す
+        /// </summary>
+        private float GetPatternDurationFromIndex(int startIndex) {
+            if (PatternTimingsSeconds == null || PatternTimingsSeconds.Length == 0) {
+                return 0f;
+            }
+
+            var clampedStartIndex = Mathf.Clamp(startIndex, 0, PatternTimingsSeconds.Length);
+            var duration = 0f;
+            for (var i = clampedStartIndex; i < PatternTimingsSeconds.Length; i++) {
+                duration += Mathf.Max(0f, PatternTimingsSeconds[i]);
+            }
+
+            return duration;
+        }
+
+        /// <summary>
+        /// 指定セグメントの開始時刻を返す
+        /// </summary>
+        private float GetPatternStartTime(int index) {
+            if (PatternTimingsSeconds == null || PatternTimingsSeconds.Length == 0) {
+                return 0f;
+            }
+
+            var clampedIndex = Mathf.Clamp(index, 0, PatternTimingsSeconds.Length);
+            var time = 0f;
+            for (var i = 0; i < clampedIndex; i++) {
+                time += Mathf.Max(0f, PatternTimingsSeconds[i]);
+            }
+
+            return time;
+        }
+
+        /// <summary>
+        /// 現在時刻に対応する Pattern 強度を返す
+        /// </summary>
+        private float EvaluatePatternAtTime(float elapsedSeconds) {
+            if (PatternTimingsSeconds == null || PatternIntensities == null || PatternTimingsSeconds.Length == 0) {
+                return 0f;
+            }
+
+            var cursor = 0f;
+            for (var i = 0; i < PatternTimingsSeconds.Length; i++) {
+                var duration = Mathf.Max(0f, PatternTimingsSeconds[i]);
+                var nextCursor = cursor + duration;
+                if (elapsedSeconds <= nextCursor || i == PatternTimingsSeconds.Length - 1) {
+                    if (duration <= 0f || i >= PatternIntensities.Length) {
+                        return 0f;
+                    }
+
+                    var intensity = Mathf.Clamp01(PatternIntensities[i]);
+                    if (intensity <= 0f) {
+                        return 0f;
+                    }
+
+                    var localProgress = Mathf.Clamp01((elapsedSeconds - cursor) / duration);
+                    return Mathf.Sin(localProgress * Mathf.PI) * intensity;
+                }
+
+                cursor = nextCursor;
+            }
+
+            return 0f;
         }
 
         /// <summary>

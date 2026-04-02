@@ -28,8 +28,10 @@
 - コメント方針（`summary` / `param` / `inheritdoc`）は `docs/overview/coding-examples.md` に準拠する。
 - XML コメントは言い切りで記述し、`です` / `ます` を使用しない。
 - XML コメントの末尾に `。` を付けない。
-- `summary` は公開 API や意図が読み取りにくい要素に付与する。
+- `summary` は、`class` / `struct` / `interface` / `enum` / `delegate` などの型定義、コンストラクタ、プロパティ、`event`、メソッド、定数、公開フィールドに原則として付与する。
 - interface 実装などで重複説明になる場合は `inheritdoc` を優先する。
+- メンバーフィールドに行コメントを書く場合は、フィールドの直前に `// コメント` の形式で記述する。
+- `private` メンバーフィールドは、基本的にコメントを付けない。
 
 ### 省略語
 - 2文字の略語は全大文字を使用する（例: `BG`, `SE`, `IP`）。
@@ -44,11 +46,15 @@
 ## クラス構成
 - クラス内の定義順、アクセス修飾子の順序は `docs/overview/coding-examples.md` に準拠する。
 - private インスタンスフィールドは連続で記述し、フィールド同士の間に空行を入れない。
+- 同じブロックに属する宣言同士の間には空行を入れない。
+- ここでいうブロックとは、同じ配置ルールが適用される宣言群を指す。
+- 例: `const` と `static readonly`、`public` フィールドと `protected` フィールド、プロパティと `event`、`private readonly` フィールドと `private` フィールド、`[SerializeField] private` フィールドと通常の `private` フィールドは別ブロックとして扱う。
 
 ### 定義順の補足（簡易ルール）
 - 迷った場合は次の順で配置する: `const` / `static readonly` / ネスト型 / フィールド / プロパティ・event / コンストラクタ / メソッド。
 - メソッドは公開範囲の広いものを先に置く（`public` → `protected` → `internal` → `private`）。
 - `static` メソッドは用途でまとまりを優先してよい。クラス方針として static セクションを先に置く場合、`private static` が `public` より前でもよい。
+- `private static` メソッドは不要に増やさない。基本的に、`private` メソッドは static 経由でアクセスする必要がある場合を除き、インスタンスメソッドとして定義する。
 - Unity のライフサイクルメソッド（例: `Awake`, `OnEnable`, `OnGUI`, `OnDisable`, `OnDestroy`）は、同一クラス内で順序を固定して運用する。
 - `MenuItem` 付きメソッドは、アクセス修飾子に応じたメソッド群に配置する（属性の有無で別セクション化しない）。
 - Unity クラスで迷った場合は次の順を基準とする: `const` / `static readonly` / ネスト型 / `private static` / `[SerializeField] private` / その他 private フィールド / プロパティ・event / コンストラクタ / Unity ライフサイクル / public メソッド / protected メソッド / internal メソッド / private メソッド。
