@@ -3,6 +3,7 @@
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
 #import <dispatch/dispatch.h>
+#import <stdlib.h>
 
 #if __has_include(<CoreHaptics/CoreHaptics.h>)
 #import <CoreHaptics/CoreHaptics.h>
@@ -26,25 +27,37 @@ static float s_pulseSharpness = 0.5f;
 
 // Core Haptics のパターン再生に使う状態を保持する
 static dispatch_source_t s_patternRepeatTimer;
+static dispatch_source_t s_patternFallbackTimer;
+
+// Core Haptics 非対応環境でのパターン近似再生状態を保持する
+static float *s_patternFallbackTimingsSeconds;
+static float *s_patternFallbackIntensities;
+static NSInteger s_patternFallbackLength = 0;
+static NSInteger s_patternFallbackIndex = 0;
+static NSInteger s_patternFallbackRepeatIndex = -1;
 
 #if UNITY_MOBILE_HAPTICS_HAS_CORE_HAPTICS
 static CHHapticEngine *s_hapticEngine;
 static id<CHHapticPatternPlayer> s_activePatternPlayer;
-static CHHapticPattern *s_repeatingPattern;
+static id<CHHapticAdvancedPatternPlayer> s_loopingPatternPlayer;
 #endif
 
 static void StopPulseTimer(void);
 static void StopPatternRepeatTimer(void);
+static void StopPatternFallbackTimer(void);
+static void ClearPatternFallbackState(void);
 static void StopCoreHapticsPlayback(void);
 static void StopAllPlayback(void);
 static void PlayHapticType(int hapticType);
 static void PlayPulseImpact(float intensity);
 static void StartPulsePlaybackFallback(float intensity, float durationSeconds, bool isLoop);
+static void StartPatternPlaybackFallback(const float *timingsSeconds, const float *intensities, int length, int repeatIndex);
+static void PlayNextPatternFallbackSegment(void);
 static void TickPulsePlayback(void);
 static void EnsureLifecycleObserversRegistered(void);
 static NSInteger StepsFromDurationSeconds(float durationSeconds);
 static NSTimeInterval TotalDurationForSegments(const float *timingsSeconds, int startIndex, int length);
-static void StartPatternRepeatTimer(NSTimeInterval delaySeconds, NSTimeInterval intervalSeconds);
+static void StartPatternRepeatTimer(NSTimeInterval delaySeconds);
 
 #if UNITY_MOBILE_HAPTICS_HAS_CORE_HAPTICS
 static BOOL SupportsCoreHapticsPlayback(void);
@@ -52,6 +65,8 @@ static BOOL EnsureHapticEngineStarted(void);
 static CHHapticPattern *CreateContinuousPattern(float intensity, float sharpness, NSTimeInterval durationSeconds);
 static CHHapticPattern *CreatePatternFromSegments(const float *timingsSeconds, const float *intensities, int startIndex, int length, float sharpness);
 static BOOL PlayPatternWithCoreHaptics(CHHapticPattern *pattern);
+static id<CHHapticAdvancedPatternPlayer> CreateLoopingPatternPlayer(CHHapticPattern *pattern, NSTimeInterval loopEnd);
+static BOOL StartLoopingPatternPlayer(void);
 #endif
 
 // C# 側から呼ばれるネイティブ定義済み振動の再生入口
@@ -75,12 +90,18 @@ void UnityMobileHapticsPlayPulse(float intensity, float durationSeconds, float s
             float clampedIntensity = fmaxf(0.0f, fminf(1.0f, intensity));
             float clampedSharpness = fmaxf(0.0f, fminf(1.0f, sharpness));
             CHHapticPattern *pattern = CreateContinuousPattern(clampedIntensity, clampedSharpness, clampedDuration);
-            if (pattern != nil && PlayPatternWithCoreHaptics(pattern)) {
+            if (pattern != nil) {
                 if (isLoop) {
-                    s_repeatingPattern = pattern;
-                    StartPatternRepeatTimer(clampedDuration, clampedDuration);
+                    s_loopingPatternPlayer = CreateLoopingPatternPlayer(pattern, clampedDuration);
+                    if (s_loopingPatternPlayer != nil && StartLoopingPatternPlayer()) {
+                        return;
+                    }
                 }
-                return;
+                else if (PlayPatternWithCoreHaptics(pattern)) {
+                    return;
+                }
+
+                s_loopingPatternPlayer = nil;
             }
         }
 #endif
@@ -121,15 +142,24 @@ void UnityMobileHapticsPlayPattern(const float *timingsSeconds, const float *int
                         kDefaultPatternSharpness
                     );
                     if (repeatPattern != nil && repeatingDuration >= kMinimumPatternDurationSeconds) {
-                        s_repeatingPattern = repeatPattern;
-                        StartPatternRepeatTimer(initialDuration, repeatingDuration);
+                        s_loopingPatternPlayer = CreateLoopingPatternPlayer(repeatPattern, repeatingDuration);
+                        if (s_loopingPatternPlayer != nil) {
+                            StartPatternRepeatTimer(initialDuration);
+                            return;
+                        }
                     }
+
+                    StopCoreHapticsPlayback();
+                    StartPatternPlaybackFallback(timingsSeconds, intensities, length, repeatIndex);
+                    return;
                 }
 
                 return;
             }
         }
 #endif
+
+        StartPatternPlaybackFallback(timingsSeconds, intensities, length, repeatIndex);
     });
 }
 
@@ -161,18 +191,50 @@ static void StopPatternRepeatTimer(void) {
     }
 }
 
+// Pattern の近似再生タイマーを停止する
+static void StopPatternFallbackTimer(void) {
+    if (s_patternFallbackTimer != nil) {
+        dispatch_source_cancel(s_patternFallbackTimer);
+        s_patternFallbackTimer = nil;
+    }
+}
+
+// Pattern 近似再生状態を破棄する
+static void ClearPatternFallbackState(void) {
+    StopPatternFallbackTimer();
+
+    if (s_patternFallbackTimingsSeconds != NULL) {
+        free(s_patternFallbackTimingsSeconds);
+        s_patternFallbackTimingsSeconds = NULL;
+    }
+
+    if (s_patternFallbackIntensities != NULL) {
+        free(s_patternFallbackIntensities);
+        s_patternFallbackIntensities = NULL;
+    }
+
+    s_patternFallbackLength = 0;
+    s_patternFallbackIndex = 0;
+    s_patternFallbackRepeatIndex = -1;
+}
+
 // Core Haptics の現在再生中パターンを停止する
 static void StopCoreHapticsPlayback(void) {
 #if UNITY_MOBILE_HAPTICS_HAS_CORE_HAPTICS
     if (@available(iOS 13.0, *)) {
+        if (s_loopingPatternPlayer != nil) {
+            NSError *stopError = nil;
+            [s_loopingPatternPlayer stopAtTime:CHHapticTimeImmediate error:&stopError];
+            (void)stopError;
+            s_loopingPatternPlayer = nil;
+        }
+
         if (s_activePatternPlayer != nil) {
             NSError *stopError = nil;
             [s_activePatternPlayer stopAtTime:CHHapticTimeImmediate error:&stopError];
             (void)stopError;
             s_activePatternPlayer = nil;
         }
-
-        s_repeatingPattern = nil;
     }
 #endif
 }
@@ -181,6 +243,7 @@ static void StopCoreHapticsPlayback(void) {
 static void StopAllPlayback(void) {
     StopPulseTimer();
     StopPatternRepeatTimer();
+    ClearPatternFallbackState();
     StopCoreHapticsPlayback();
 }
 
@@ -286,8 +349,8 @@ static NSTimeInterval TotalDurationForSegments(const float *timingsSeconds, int 
     return duration;
 }
 
-// Pattern 繰り返し再生タイマーを開始する
-static void StartPatternRepeatTimer(NSTimeInterval delaySeconds, NSTimeInterval intervalSeconds) {
+// Pattern ループ開始タイマーを開始する
+static void StartPatternRepeatTimer(NSTimeInterval delaySeconds) {
 #if UNITY_MOBILE_HAPTICS_HAS_CORE_HAPTICS
     if (@available(iOS 13.0, *)) {
     }
@@ -295,7 +358,7 @@ static void StartPatternRepeatTimer(NSTimeInterval delaySeconds, NSTimeInterval 
         return;
     }
 
-    if (s_repeatingPattern == nil || intervalSeconds < kMinimumPatternDurationSeconds) {
+    if (s_loopingPatternPlayer == nil) {
         return;
     }
 
@@ -304,17 +367,93 @@ static void StartPatternRepeatTimer(NSTimeInterval delaySeconds, NSTimeInterval 
     dispatch_source_set_timer(
         s_patternRepeatTimer,
         dispatch_time(DISPATCH_TIME_NOW, (int64_t)(MAX(0.0, delaySeconds) * NSEC_PER_SEC)),
-        (uint64_t)(intervalSeconds * NSEC_PER_SEC),
+        DISPATCH_TIME_FOREVER,
         5 * NSEC_PER_MSEC
     );
     dispatch_source_set_event_handler(s_patternRepeatTimer, ^{
-        PlayPatternWithCoreHaptics(s_repeatingPattern);
+        StopPatternRepeatTimer();
+        StartLoopingPatternPlayer();
     });
     dispatch_resume(s_patternRepeatTimer);
 #else
     (void)delaySeconds;
-    (void)intervalSeconds;
 #endif
+}
+
+// Pattern の近似再生を開始する
+static void StartPatternPlaybackFallback(const float *timingsSeconds, const float *intensities, int length, int repeatIndex) {
+    if (timingsSeconds == NULL || intensities == NULL || length <= 0) {
+        return;
+    }
+
+    ClearPatternFallbackState();
+
+    s_patternFallbackTimingsSeconds = (float *)malloc(sizeof(float) * (size_t)length);
+    s_patternFallbackIntensities = (float *)malloc(sizeof(float) * (size_t)length);
+    if (s_patternFallbackTimingsSeconds == NULL || s_patternFallbackIntensities == NULL) {
+        ClearPatternFallbackState();
+        return;
+    }
+
+    for (int i = 0; i < length; i++) {
+        s_patternFallbackTimingsSeconds[i] = MAX(0.0f, timingsSeconds[i]);
+        s_patternFallbackIntensities[i] = fmaxf(0.0f, fminf(1.0f, intensities[i]));
+    }
+
+    s_patternFallbackLength = length;
+    s_patternFallbackIndex = 0;
+    s_patternFallbackRepeatIndex = (repeatIndex >= 0 && repeatIndex < length) ? repeatIndex : -1;
+    s_pulseSharpness = kDefaultPatternSharpness;
+    PlayNextPatternFallbackSegment();
+}
+
+// Pattern の近似再生を次セグメントへ進める
+static void PlayNextPatternFallbackSegment(void) {
+    if (s_patternFallbackTimingsSeconds == NULL || s_patternFallbackIntensities == NULL || s_patternFallbackLength <= 0) {
+        ClearPatternFallbackState();
+        return;
+    }
+
+    while (YES) {
+        if (s_patternFallbackIndex >= s_patternFallbackLength) {
+            if (s_patternFallbackRepeatIndex >= 0 &&
+                TotalDurationForSegments(s_patternFallbackTimingsSeconds, (int)s_patternFallbackRepeatIndex, (int)s_patternFallbackLength) > 0.0) {
+                s_patternFallbackIndex = s_patternFallbackRepeatIndex;
+            }
+            else {
+                ClearPatternFallbackState();
+                return;
+            }
+        }
+
+        float durationSeconds = s_patternFallbackTimingsSeconds[s_patternFallbackIndex];
+        float intensity = s_patternFallbackIntensities[s_patternFallbackIndex];
+        s_patternFallbackIndex++;
+
+        if (durationSeconds <= 0.0f) {
+            continue;
+        }
+
+        StopPulseTimer();
+        if (intensity > 0.0f) {
+            StartPulsePlaybackFallback(intensity, durationSeconds, false);
+        }
+
+        StopPatternFallbackTimer();
+        s_patternFallbackTimer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
+        dispatch_source_set_timer(
+            s_patternFallbackTimer,
+            dispatch_time(DISPATCH_TIME_NOW, (int64_t)(durationSeconds * NSEC_PER_SEC)),
+            DISPATCH_TIME_FOREVER,
+            5 * NSEC_PER_MSEC
+        );
+        dispatch_source_set_event_handler(s_patternFallbackTimer, ^{
+            StopPatternFallbackTimer();
+            PlayNextPatternFallbackSegment();
+        });
+        dispatch_resume(s_patternFallbackTimer);
+        return;
+    }
 }
 
 // HapticType の整数値を iOS のフィードバック API へマッピングする
@@ -422,7 +561,7 @@ static BOOL SupportsCoreHapticsPlayback(void) {
         return NO;
     }
 
-    CHHapticEngineCapabilities *capabilities = [CHHapticEngine capabilitiesForHardware];
+    id<CHHapticDeviceCapability> capabilities = [CHHapticEngine capabilitiesForHardware];
     return capabilities != nil && capabilities.supportsHaptics;
 }
 
@@ -443,10 +582,15 @@ static BOOL EnsureHapticEngineStarted(void) {
         s_hapticEngine.autoShutdownEnabled = YES;
         s_hapticEngine.stoppedHandler = ^(__unused CHHapticEngineStoppedReason reason) {
             s_activePatternPlayer = nil;
+            s_loopingPatternPlayer = nil;
         };
         s_hapticEngine.resetHandler = ^{
             NSError *restartError = nil;
             [s_hapticEngine startAndReturnError:&restartError];
+            if (restartError != nil) {
+                s_activePatternPlayer = nil;
+                s_loopingPatternPlayer = nil;
+            }
         };
     }
 
@@ -538,6 +682,51 @@ static BOOL PlayPatternWithCoreHaptics(CHHapticPattern *pattern) {
     }
 
     s_activePatternPlayer = player;
+    return YES;
+}
+
+// Core Haptics のループ再生プレイヤーを生成する
+static id<CHHapticAdvancedPatternPlayer> CreateLoopingPatternPlayer(CHHapticPattern *pattern, NSTimeInterval loopEnd) {
+    if (@available(iOS 13.0, *)) {
+    }
+    else {
+        return nil;
+    }
+
+    if (pattern == nil || !EnsureHapticEngineStarted()) {
+        return nil;
+    }
+
+    NSError *playerError = nil;
+    id<CHHapticAdvancedPatternPlayer> player = [s_hapticEngine createAdvancedPlayerWithPattern:pattern error:&playerError];
+    if (playerError != nil || player == nil) {
+        return nil;
+    }
+
+    player.loopEnabled = YES;
+    player.loopEnd = MAX(kMinimumPatternDurationSeconds, loopEnd);
+    return player;
+}
+
+// Core Haptics のループ再生プレイヤーを開始する
+static BOOL StartLoopingPatternPlayer(void) {
+    if (@available(iOS 13.0, *)) {
+    }
+    else {
+        return NO;
+    }
+
+    if (s_loopingPatternPlayer == nil) {
+        return NO;
+    }
+
+    NSError *startError = nil;
+    [s_loopingPatternPlayer startAtTime:CHHapticTimeImmediate error:&startError];
+    if (startError != nil) {
+        s_loopingPatternPlayer = nil;
+        return NO;
+    }
+
     return YES;
 }
 #endif
