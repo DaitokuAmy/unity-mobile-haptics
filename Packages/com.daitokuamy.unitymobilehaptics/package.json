@@ -1,7 +1,7 @@
 {
     "name": "com.daitokuamy.unitymobilehaptics",
     "displayName": "Unity Mobile Haptics",
-    "version": "2.0.2",
+    "version": "2.0.3",
     "unity": "6000.0",
     "license" : "MIT",
     "dependencies": { },
