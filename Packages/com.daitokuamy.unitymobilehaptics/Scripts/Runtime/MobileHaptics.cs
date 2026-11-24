@@ -44,6 +44,17 @@ namespace UnityMobileHaptics {
             MobileHapticsEditorBridge.NotifyPlayed(type, Platform.IsSupported);
         }
 
+        /// <summary>Android 端末で使用する定義済み振動の再生指定を再生せずに取得</summary>
+        /// <param name="type">振動種別</param>
+        /// <returns>再生指定。取得できない環境では IsAvailable が false</returns>
+        public static HapticPlaybackPlan GetPlaybackPlan(HapticType type) {
+            if (Platform is Platforms.AndroidMobileHapticsPlatform android) {
+                return android.GetPlaybackPlan(type);
+            }
+
+            return new HapticPlaybackPlan(type, string.Empty, 0, default);
+        }
+
         /// <summary>
         /// 強度と時間を指定する可変制御振動を再生
         /// </summary>

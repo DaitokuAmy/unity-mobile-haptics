@@ -99,6 +99,38 @@ namespace UnityMobileHaptics {
 - `PlayPulse` は Android の振動時間・強度制御 API を優先利用し、必要に応じて近似動作へフォールバックする
 - `loop` が `true` の場合は waveform またはタイマー制御で反復再生を実現し、停止時に確実にキャンセルする
 
+#### `MobileHaptics.Play(HapticType)` の現行挙動
+
+| `HapticType` | Android 14 以上 | Android 11〜13 | Android 10 | Android 8〜9 | Android 7 以下 |
+|---|---|---|---|---|---|
+| `Selection` | `SEGMENT_TICK` → `EFFECT_TICK` | `CLOCK_TICK` → `EFFECT_TICK` | `CLOCK_TICK` → `EFFECT_TICK` | `CLOCK_TICK` → 単発 20 ms、振幅 180 | `CLOCK_TICK` → 単発 20 ms |
+| `ImpactLight` | `EFFECT_TICK` | `EFFECT_TICK` | `EFFECT_TICK` | 単発 12 ms、振幅 96 | 単発 12 ms |
+| `ImpactMedium` | `EFFECT_CLICK` | `EFFECT_CLICK` | `EFFECT_CLICK` | 単発 16 ms、振幅 180 | 単発 16 ms |
+| `ImpactHeavy` | `EFFECT_HEAVY_CLICK` | `EFFECT_HEAVY_CLICK` | `EFFECT_HEAVY_CLICK` | 単発 20 ms、振幅 255 | 単発 20 ms |
+| `Success` | `CONFIRM` → 下記の波形 | `CONFIRM` → 下記の波形 | 下記の波形 | 下記の波形 | 単発 40 ms |
+| `Warning` | 下記の波形 | 下記の波形 | 下記の波形 | 下記の波形 | 単発 40 ms |
+| `Error` | `REJECT` → 下記の波形 | `REJECT` → 下記の波形 | 下記の波形 | 下記の波形 | 単発 40 ms |
+
+- `Success` は 24 ms 振動 → 36 ms 停止 → 32 ms 振動。
+- `Warning` は 20 ms 振動 → 30 ms 停止 → 20 ms 振動。
+- `Error` は 28 ms 振動 → 40 ms 停止 → 28 ms 振動 → 36 ms 停止 → 36 ms 振動。
+- 表の矢印の左側は `View.performHapticFeedback` で優先する効果。対象の View を取得できないか、呼び出しが `false` を返す場合は、矢印の右側へ切り替える。
+- `EFFECT_*` は Android の定義済み効果。端末に最適化された効果がなければ、Android が標準の代替効果を再生する。表の振幅は API に渡す指定値で、実際の感触は端末に依存する。
+
+Galaxy S9 SC-02K の公式 OS は Android 10 までのため、Android 8〜10 での `Success` は 2 回の振動になる。これが「ブルッ」と感じられる要因になり得る。 [ドコモの端末仕様](https://www.docomo.ne.jp/support/product/sc02k/spec.html)
+
+`MobileHaptics.GetPlaybackPlan(HapticType)` は、振動を再生せずに現在の Android 端末のモデル名、API レベル、Native Plugin の再生指定を取得する。`Primary` は最初に試す指定で、`Fallback` は View のフィードバックを実行できなかった場合に使う指定。`ToString()` はプラン全体と各再生指定で利用できる。
+
+```csharp
+var plan = MobileHaptics.GetPlaybackPlan(HapticType.Selection);
+if (plan.IsAvailable) {
+    Debug.Log(plan);
+    Debug.Log(plan.Primary);
+}
+```
+
+Android プレイヤー以外、またはブリッジから情報を取得できない場合は `IsAvailable` が `false` になる。定義済み振動効果の表示はプラグインが渡す効果名で、Android が内部で使う振動波形は端末側で決まる。
+
 ### iOS
 
 - iOS 標準のハプティクス API を利用する

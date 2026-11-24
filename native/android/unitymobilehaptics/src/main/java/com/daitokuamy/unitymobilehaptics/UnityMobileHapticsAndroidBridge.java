@@ -41,11 +41,13 @@ public final class UnityMobileHapticsAndroidBridge {
 
         vibrator.cancel();
 
-        if (tryPerformViewHapticFeedback(hapticType)) {
+        if (tryPerformViewHapticFeedback(getFeedbackConstant(hapticType))) {
             return;
         }
 
-        if (tryPlayPredefinedEffect(vibrator, hapticType)) {
+        int effectId = getPredefinedEffectId(hapticType);
+        if (effectId != -1) {
+            vibrator.vibrate(VibrationEffect.createPredefined(effectId));
             return;
         }
 
@@ -56,6 +58,34 @@ public final class UnityMobileHapticsAndroidBridge {
         }
 
         vibrator.vibrate(duration);
+    }
+
+    /**
+     * 現在の端末向けの再生指定を振動させずに取得する
+     */
+    public static String[] getPlaybackPlan(int hapticType) {
+        String feedbackName = getFeedbackName(getFeedbackConstant(hapticType));
+        String effectName = getPredefinedEffectName(getPredefinedEffectId(hapticType));
+        ArrayList<String> plan = new ArrayList<>();
+        plan.add(Build.MODEL);
+        plan.add(Integer.toString(Build.VERSION.SDK_INT));
+        plan.add(feedbackName);
+        plan.add(effectName);
+        if (!effectName.isEmpty()) {
+            return plan.toArray(new String[0]);
+        }
+
+        long[] waveform = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O ? getFallbackWaveform(hapticType) : null;
+        if (waveform != null) {
+            // Skip the initial zero-length off interval.
+            for (int i = 1; i < waveform.length; i++) {
+                plan.add(Long.toString(waveform[i]));
+            }
+        } else {
+            plan.add(Long.toString(getFallbackDurationMillis(hapticType)));
+            plan.add(Build.VERSION.SDK_INT >= Build.VERSION_CODES.O ? Integer.toString(getAmplitude(hapticType)) : "");
+        }
+        return plan.toArray(new String[0]);
     }
 
     /**
@@ -170,13 +200,12 @@ public final class UnityMobileHapticsAndroidBridge {
     /**
      * View ベースのシステムハプティクスを優先して再生する
      */
-    private static boolean tryPerformViewHapticFeedback(int hapticType) {
+    private static boolean tryPerformViewHapticFeedback(int feedbackConstant) {
         View view = getDecorView();
         if (view == null) {
             return false;
         }
 
-        int feedbackConstant = getFeedbackConstant(hapticType);
         if (feedbackConstant == Integer.MIN_VALUE) {
             return false;
         }
@@ -185,31 +214,52 @@ public final class UnityMobileHapticsAndroidBridge {
     }
 
     /**
-     * 振動種別に対応する定義済みエフェクトを再生する
+     * 振動種別に対応する定義済みエフェクトを返す
      */
-    private static boolean tryPlayPredefinedEffect(Vibrator vibrator, int hapticType) {
+    private static int getPredefinedEffectId(int hapticType) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-            return false;
+            return -1;
         }
 
-        VibrationEffect effect;
         switch (hapticType) {
             case HAPTIC_SELECTION:
             case HAPTIC_IMPACT_LIGHT:
-                effect = VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK);
-                break;
+                return VibrationEffect.EFFECT_TICK;
             case HAPTIC_IMPACT_MEDIUM:
-                effect = VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK);
-                break;
+                return VibrationEffect.EFFECT_CLICK;
             case HAPTIC_IMPACT_HEAVY:
-                effect = VibrationEffect.createPredefined(VibrationEffect.EFFECT_HEAVY_CLICK);
-                break;
+                return VibrationEffect.EFFECT_HEAVY_CLICK;
             default:
-                return false;
+                return -1;
         }
+    }
 
-        vibrator.vibrate(effect);
-        return true;
+    private static String getPredefinedEffectName(int effectId) {
+        switch (effectId) {
+            case VibrationEffect.EFFECT_TICK:
+                return "EFFECT_TICK";
+            case VibrationEffect.EFFECT_CLICK:
+                return "EFFECT_CLICK";
+            case VibrationEffect.EFFECT_HEAVY_CLICK:
+                return "EFFECT_HEAVY_CLICK";
+            default:
+                return "";
+        }
+    }
+
+    private static String getFeedbackName(int feedbackConstant) {
+        switch (feedbackConstant) {
+            case HapticFeedbackConstants.SEGMENT_TICK:
+                return "SEGMENT_TICK";
+            case HapticFeedbackConstants.CLOCK_TICK:
+                return "CLOCK_TICK";
+            case HapticFeedbackConstants.CONFIRM:
+                return "CONFIRM";
+            case HapticFeedbackConstants.REJECT:
+                return "REJECT";
+            default:
+                return "";
+        }
     }
 
     /**
@@ -244,19 +294,26 @@ public final class UnityMobileHapticsAndroidBridge {
      * Fallback 用 OneShot エフェクトを生成する
      */
     private static VibrationEffect createFallbackOneShotEffect(int hapticType, long duration) {
+        long[] waveform = getFallbackWaveform(hapticType);
+        return waveform != null
+            ? VibrationEffect.createWaveform(waveform, -1)
+            : VibrationEffect.createOneShot(duration, getAmplitude(hapticType));
+    }
+
+    private static long[] getFallbackWaveform(int hapticType) {
         if (hapticType == HAPTIC_SUCCESS) {
-            return VibrationEffect.createWaveform(new long[] { 0L, 24L, 36L, 32L }, -1);
+            return new long[] { 0L, 24L, 36L, 32L };
         }
 
         if (hapticType == HAPTIC_WARNING) {
-            return VibrationEffect.createWaveform(new long[] { 0L, 20L, 30L, 20L }, -1);
+            return new long[] { 0L, 20L, 30L, 20L };
         }
 
         if (hapticType == HAPTIC_ERROR) {
-            return VibrationEffect.createWaveform(new long[] { 0L, 28L, 40L, 28L, 36L, 36L }, -1);
+            return new long[] { 0L, 28L, 40L, 28L, 36L, 36L };
         }
 
-        return VibrationEffect.createOneShot(duration, getAmplitude(hapticType));
+        return null;
     }
 
     /**
